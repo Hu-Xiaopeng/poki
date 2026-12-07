@@ -1,0 +1,68 @@
+name: XingheBridge Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout XingheBridge source
+        uses: actions/checkout@v4
+        with:
+          repository: Hu-Xiaopeng/dualink-build
+          ref: xinghebridge-clipboard-notify-20261207
+          token: ${{ secrets.DUALINK_TOKEN }}
+          path: xhbr
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build unsigned app
+        working-directory: xhbr/xinghebridge/ios-bridge
+        run: |
+          set -euo pipefail
+          DERIVED_DATA="$RUNNER_TEMP/XingheBridgeDerivedData"
+          xcodebuild \
+            -project XingheBridge.xcodeproj \
+            -scheme XingheBridge \
+            -destination "generic/platform=iOS" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$DERIVED_DATA" \
+            MARKETING_VERSION="1.0.0" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ARCHS=arm64 \
+            clean build
+          test -d "$DERIVED_DATA/Build/Products/Release-iphoneos/XingheBridge.app"
+          mkdir -p "$RUNNER_TEMP/XingheBridgeIPA/Payload"
+          cp -R "$DERIVED_DATA/Build/Products/Release-iphoneos/XingheBridge.app" \
+            "$RUNNER_TEMP/XingheBridgeIPA/Payload/XingheBridge.app"
+          (
+            cd "$RUNNER_TEMP/XingheBridgeIPA"
+            /usr/bin/ditto -c -k --sequesterRsrc --keepParent \
+              Payload "$RUNNER_TEMP/XingheBridge-unsigned.ipa"
+          )
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: XingheBridge-unsigned-ipa
+          path: ${{ runner.temp }}/XingheBridge-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
